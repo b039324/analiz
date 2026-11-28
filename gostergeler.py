@@ -44,7 +44,7 @@ def mfi(df, n=14):
 def teknik_gostergeler(df):
     """OHLCV DataFrame'ine EMA/SMA, RSI, MACD, Bollinger, ATR, Stokastik, ADX, OBV, VWAP, CMF, MFI sütunlarını ekler."""
     for span in [9, 21, 50, 100, 200]:
-        df[f"EMA{span}"] = df["Close"].ewm(span=span, adjust=False).mean()
+        df[f"EMA{span}"] = df["Close"].ewm(span=span, adjust=False, min_periods=span).mean()
     for span in [20, 50, 200]:
         df[f"SMA{span}"] = df["Close"].rolling(span).mean()
 

@@ -13,7 +13,7 @@ import gostergeler as gst
 
 # (sütun başlığı, açıklama). Sıra = tablodaki sütun sırası.
 SUTUNLAR = [
-    ("Sembol", "Hisse/coin kodu."),
+    ("Sembol", "Hisse kodu."),
     ("Tarih", "Verideki son işlem gününün tarihi (son mum; piyasa açıksa gün içi, eksik mum olabilir)."),
     ("Kapanış", "Son kapanış (veya anlık) fiyat."),
     ("Değişim %", "Son mumun bir önceki kapanışa göre yüzde değişimi."),
@@ -35,7 +35,8 @@ SUTUNLAR = [
     ("Haftalık Yön", "Fiyat haftalık EMA21'in üstündeyse YUKARI, altındaysa AŞAĞI. Boş = 21 haftadan az veri."),
     ("Aylık Yön", "Fiyat aylık EMA10'un üstündeyse YUKARI, altındaysa AŞAĞI. Boş = 10 aydan az veri."),
     ("Trend Skoru", "Günlük, haftalık ve aylık yönlerden kaçı YUKARI (0-3). Boş yönler sayılmaz."),
-    ("52h Konum %", "Son 252 işlem gününün dip-tepe aralığında fiyatın yeri (0 = dip, 100 = tepe). Coinde 252 gün ≈ 8 ay."),
+    ("Trend Veri Sayısı", "Trend Skoru kaç zaman diliminden hesaplandı (verisi olan yön sayısı, 0-3)."),
+    ("52h Konum %", "Son 252 işlem gününün dip-tepe aralığında fiyatın yeri (0 = dip, 100 = tepe)."),
     ("Direnç 1", "Son 60 günde fiyatın üstündeki en yakın direnç seviyesi (pivot tepelerin kümelenmesi)."),
     ("Direnç 1 Uzaklık %", "Fiyattan Direnç 1'e yüzde uzaklık."),
     ("Destek 1", "Son 60 günde fiyatın altındaki en yakın destek seviyesi (pivot diplerin kümelenmesi)."),
@@ -96,7 +97,7 @@ def _uzaklik_pct(df, kolon):
 
 
 # ---------- satır hesabı ----------
-def satir_hesapla(sembol, df, info, coin_mi, endeksler, zaman):
+def satir_hesapla(sembol, df, info, endeksler, zaman):
     """Göstergeleri hesaplanmış df'in son durumundan tek satırlık (başlık -> değer) sözlük üretir."""
     son, onceki = df.iloc[-1], df.iloc[-2]
     info = info or {}
@@ -126,6 +127,7 @@ def satir_hesapla(sembol, df, info, coin_mi, endeksler, zaman):
     yonler = [d["gunluk_yon"], d["haftalik_yon"], d["aylik_yon"]]
     s["Günlük Yön"], s["Haftalık Yön"], s["Aylık Yön"] = (_yon(y) for y in yonler)
     s["Trend Skoru"] = sum(1 for y in yonler if y)
+    s["Trend Veri Sayısı"] = sum(1 for y in yonler if y is not None)
 
     y52, d52 = df["High"].tail(252).max(), df["Low"].tail(252).min()
     s["52h Konum %"] = _f((son["Close"] - d52) / (y52 - d52) * 100, 1) if y52 > d52 else None
@@ -145,32 +147,31 @@ def satir_hesapla(sembol, df, info, coin_mi, endeksler, zaman):
         k = son["Close"]
         s["Hacim Konumu"] = "İÇİNDE" if hp["val"] <= k <= hp["vah"] else ("ÜSTÜNDE" if k > hp["vah"] else "ALTINDA")
 
-    if not coin_mi:
-        endeksler = endeksler or {}
+    endeksler = endeksler or {}
 
-        def fark_sutunlari(seri):
-            return None if seri is None else gst.goreceli_performans(df["Close"], seri)
+    def fark_sutunlari(seri):
+        return None if seri is None else gst.goreceli_performans(df["Close"], seri)
 
-        g = fark_sutunlari(endeksler.get("XU100"))
-        if g:
-            farklar = {n: fark for n, _, _, fark in g["getiri"]}
-            s["XU100 20g Fark"], s["XU100 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
-            s["XU100 RS Trend"] = _yon(g["rs_trend_yukari"])
-        if sembol.replace(".IS", "") in gst.BANKA_HISSELERI:
-            gb = fark_sutunlari(endeksler.get("XBANK"))
-            if gb:
-                farklar = {n: fark for n, _, _, fark in gb["getiri"]}
-                s["XBANK 20g Fark"], s["XBANK 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
+    g = fark_sutunlari(endeksler.get("XU100"))
+    if g:
+        farklar = {n: fark for n, _, _, fark in g["getiri"]}
+        s["XU100 20g Fark"], s["XU100 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
+        s["XU100 RS Trend"] = _yon(g["rs_trend_yukari"])
+    if sembol.replace(".IS", "") in gst.BANKA_HISSELERI:
+        gb = fark_sutunlari(endeksler.get("XBANK"))
+        if gb:
+            farklar = {n: fark for n, _, _, fark in gb["getiri"]}
+            s["XBANK 20g Fark"], s["XBANK 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
 
-        pd_ = info.get("marketCap")
-        s["Piyasa Değeri (milyon TL)"] = _f(pd_ / 1e6, 0) if isinstance(pd_, (int, float)) else None
-        s["F/K"] = _f(info.get("trailingPE"))
-        s["PD/DD"] = _f(info.get("priceToBook"))
-        s["FD/FAVÖK"] = _f(info.get("enterpriseToEbitda"))
-        roe = info.get("returnOnEquity")
-        s["ROE %"] = _f(roe * 100, 1) if isinstance(roe, (int, float)) else None
-        s["Şirket"] = info.get("longName")
-        s["Sektör"] = info.get("sector")
+    pd_ = info.get("marketCap")
+    s["Piyasa Değeri (milyon TL)"] = _f(pd_ / 1e6, 0) if isinstance(pd_, (int, float)) else None
+    s["F/K"] = _f(info.get("trailingPE"))
+    s["PD/DD"] = _f(info.get("priceToBook"))
+    s["FD/FAVÖK"] = _f(info.get("enterpriseToEbitda"))
+    roe = info.get("returnOnEquity")
+    s["ROE %"] = _f(roe * 100, 1) if isinstance(roe, (int, float)) else None
+    s["Şirket"] = info.get("longName")
+    s["Sektör"] = info.get("sector")
 
     s["Çekim Zamanı"] = zaman
     return s

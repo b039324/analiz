@@ -18,10 +18,10 @@ def _ohlcv(seed=0, n=400, bas=100.0, tz="Europe/Istanbul"):
                          "Volume": rng.integers(1_000_000, 9_000_000, n).astype(float)}, index=idx)
 
 
-def _satir(sembol="AKBNK.IS", coin=False, info=None, seed=0):
+def _satir(sembol="AKBNK.IS", info=None, seed=0):
     df = gst.teknik_gostergeler(_ohlcv(seed))
     end = {"XU100": _ohlcv(10, tz="Europe/Istanbul")["Close"], "XBANK": _ohlcv(11)["Close"]}
-    return tablo.satir_hesapla(sembol, df, info, coin, end, "14.11.2026 16:40:00 (İstanbul)")
+    return tablo.satir_hesapla(sembol, df, info, end, "14.11.2026 16:40:00 (İstanbul)")
 
 
 INFO = {"longName": "Test Bankası", "sector": "Financial Services", "marketCap": 250_000_000_000,
@@ -42,10 +42,8 @@ def test_satir_anahtarlari_tanimli_basliklardan():
     assert "XBANK 20g Fark" in s                      # AKBNK banka hissesi
 
 
-def test_banka_olmayan_hissede_xbank_yok_coinde_temel_ve_endeks_yok():
+def test_banka_olmayan_hissede_xbank_yok():
     assert "XBANK 20g Fark" not in _satir("ASELS.IS", info=INFO)
-    c = _satir("BTC-USD", coin=True)
-    assert not ({"F/K", "XU100 20g Fark", "Şirket"} & set(c))
 
 
 def test_tablo_sutun_sirasi_ve_bos_sutunlar():
@@ -54,8 +52,8 @@ def test_tablo_sutun_sirasi_ve_bos_sutunlar():
     assert df.columns[0] == "Sembol" and df.columns[-1] == "Çekim Zamanı"
     assert len(df) == 2
     assert pd.isna(df.loc[1, "XBANK 20g Fark"]) and pd.notna(df.loc[0, "XBANK 20g Fark"])
-    coin = tablo.tablo_olustur([_satir("BTC-USD", coin=True)])
-    assert "F/K" not in coin.columns and "Şirket" not in coin.columns   # tamamen boş sütunlar atılır
+    temelsiz = tablo.tablo_olustur([_satir("ASELS.IS")])
+    assert "F/K" not in temelsiz.columns and "Şirket" not in temelsiz.columns   # tamamen boş sütunlar atılır
 
 
 def test_aciklama_tablosu_sutunlarla_ayni():

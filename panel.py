@@ -16,7 +16,7 @@ def cekim_zamani():
     """Verinin çekildiği an: 'GG.AA.YYYY SS:DD:SS (İstanbul)'"""
     return datetime.now(TR_TZ).strftime("%d.%m.%Y %H:%M:%S") + " (İstanbul)"
 
-st.set_page_config(page_title="BIST & Coin Analiz", page_icon="📊", layout="wide")
+st.set_page_config(page_title="BIST Analiz", page_icon="📊", layout="wide")
 
 st.markdown("""
 <style>
@@ -26,8 +26,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.title("📊 BIST & Coin Analiz Paneli")
-st.caption("Hisse (AKBNK) veya Coin (BTC, ETH, SOL) gir → veriyi kopyala → yapay zekaya yapıştır → yorum al.")
+st.title("📊 BIST Analiz Paneli")
+st.caption("Hisse kodu (AKBNK) gir → veriyi kopyala → yapay zekaya yapıştır → yorum al.")
 
 # Endeks listeleri: Borsa İstanbul 1 Ekim - 31 Aralık 2026 dönemi (her çeyrek güncellenir)
 # ==================== BIST 30 LİSTESİ ====================
@@ -55,14 +55,6 @@ BIST100 = [
     "TRMET", "TRENJ", "TTRAK", "TUKAS", "TCELL", "TUPRS", "TRALT", "THYAO",
     "GARAN", "HALKB", "ISCTR", "TSKB", "TURSG", "SISE", "VAKBN", "TTKOM",
     "ULKER", "VESTL", "YKBNK", "ZOREN"
-]
-
-# ==================== COIN LİSTESİ ====================
-COIN_LISTESI = [
-    "BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "AVAX", "DOT",
-    "MATIC", "LINK", "LTC", "BCH", "ATOM", "ETC", "XLM", "ALGO",
-    "VET", "FIL", "TRX", "EOS", "AAVE", "UNI", "MKR", "COMP",
-    "SUSHI", "CRV", "SNX", "YFI", "GRT", "MANA", "SAND", "AXS"
 ]
 
 # ==================== YARDIMCI FONKSİYONLAR ====================
@@ -135,23 +127,22 @@ def endeksleri_cek(periyot):
 
 # ==================== METİN BÖLÜMLERİ (yeni göstergeler) ====================
 def _p(v):
-    """Fiyat biçimi: 1'in altındaki coinlerde 4 hane."""
+    """Fiyat biçimi: 1 TL altında 4 hane."""
     return f"{v:.4f}" if abs(v) < 1 else f"{v:.2f}"
 
 def _yon(b):
     return "N/A (veri yetersiz)" if b is None else ("YUKARI" if b else "AŞAĞI")
 
-def bolum_para_akisi(df, info, coin_mi, tarih_str):
+def bolum_para_akisi(df, info, tarih_str):
     cmf_v, mfi_v = df["CMF20"].iloc[-1], df["MFI14"].iloc[-1]
     cmf_et = ("para girişi" if cmf_v > 0.05 else "para çıkışı" if cmf_v < -0.05 else "nötr") if pd.notna(cmf_v) else ""
     mfi_et = ("aşırı alım" if mfi_v > 80 else "aşırı satım" if mfi_v < 20 else "nötr") if pd.notna(mfi_v) else ""
     L = [f"\nPARA GİRİŞİ / ÇIKIŞI ({tarih_str})",
          f"  CMF (20)     : {fmt(cmf_v)}  {cmf_et}",
          f"  MFI (14)     : {fmt(mfi_v)}  {mfi_et}"]
-    if not coin_mi:
-        L.append(f"  Kurumsal Sahip.: {fmt_yuzde(info.get('heldPercentInstitutions'))} (Yahoo, varsa)")
-        L.append(f"  İçeriden Sahip.: {fmt_yuzde(info.get('heldPercentInsiders'))} (Yahoo, varsa)")
-        L.append("  Not          : Kurum alım-satım (AKD) verisi Yahoo'da yok; CMF/MFI hacim bazlı tahmindir.")
+    L.append(f"  Kurumsal Sahip.: {fmt_yuzde(info.get('heldPercentInstitutions'))} (Yahoo, varsa)")
+    L.append(f"  İçeriden Sahip.: {fmt_yuzde(info.get('heldPercentInsiders'))} (Yahoo, varsa)")
+    L.append("  Not          : Kurum alım-satım (AKD) verisi Yahoo'da yok; CMF/MFI hacim bazlı tahmindir.")
     return L
 
 def bolum_haftalik_aylik(df, tarih_str):
@@ -250,24 +241,20 @@ def bolum_hacim_profili(df, tarih_str, pencere=60):
         L.append(f"    {_p(hp['kenar'][i]):>10} - {_p(hp['kenar'][i+1]):<10} %{hp['yuzde'][i]:>5.1f} {bar}")
     return L
 
-# ==================== HİSSE / COİN ANALİZİ ====================
-def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
-    """Hisse veya coin için (analiz metni, tablo satırı) döndürür. Hata olursa None döner.
+# ==================== HİSSE ANALİZİ ====================
+class VeriHatasi(Exception):
+    """Analiz yapılamadı; mesaj kullanıcıya gösterilecek nedeni içerir."""
 
-    endeksler: endeksleri_cek() sonucu. Taramada bir kez çekilip verilir; verilmezse (hisse için) burada çekilir.
+def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
+    """Hisse için (analiz metni, tablo satırı) döndürür. Yapılamazsa nedeniyle VeriHatasi fırlatır.
+
+    endeksler: endeksleri_cek() sonucu. Taramada bir kez çekilip verilir; verilmezse burada çekilir.
     """
     try:
         sembol = sembol_ham.strip().upper()
 
-        # Coin mi hisse mi?
-        if sembol in COIN_LISTESI or sembol.endswith("-USD"):
-            if not sembol.endswith("-USD"):
-                sembol = sembol + "-USD"
-            coin_mi = True
-        else:
-            if not sembol.endswith(".IS") and "." not in sembol:
-                sembol = sembol + ".IS"
-            coin_mi = False
+        if not sembol.endswith(".IS") and "." not in sembol:
+            sembol = sembol + ".IS"
 
         hisse = yf.Ticker(sembol)
         df = hisse.history(period=periyot, interval="1d")
@@ -276,11 +263,15 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
         except Exception:
             info = {}
 
-        if df.empty or len(df) < 60:
-            return None
+        if df.empty:
+            raise VeriHatasi("Yahoo veri döndürmedi (sembolü kontrol et)")
 
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
+
+        df = df.dropna(subset=["Close"])  # Yahoo bazen boş son satır döndürür
+        if len(df) < 60:
+            raise VeriHatasi(f"Yetersiz veri: {len(df)} gün (en az 60 gerekli)")
 
         # Göstergeler (gostergeler.py)
         df = gst.teknik_gostergeler(df)
@@ -294,24 +285,20 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
         usdtry_deger = None
         xu100_seri = xbank_seri = None
 
-        if not coin_mi:
-            if endeksler is None:
-                endeksler = endeksleri_cek(periyot)
-            xu100_seri = endeksler.get("XU100")
-            xbank_seri = endeksler.get("XBANK")
-            usdtry_seri = endeksler.get("USDTRY")
-            if xu100_seri is not None and len(xu100_seri) >= 2:
-                xu100_degisim = (xu100_seri.iloc[-1] / xu100_seri.iloc[-2] - 1) * 100
-                xu100_deger = xu100_seri.iloc[-1]
-            if usdtry_seri is not None and len(usdtry_seri) >= 1:
-                usdtry_deger = usdtry_seri.iloc[-1]
+        if endeksler is None:
+            endeksler = endeksleri_cek(periyot)
+        xu100_seri = endeksler.get("XU100")
+        xbank_seri = endeksler.get("XBANK")
+        usdtry_seri = endeksler.get("USDTRY")
+        if xu100_seri is not None and len(xu100_seri) >= 2:
+            xu100_degisim = (xu100_seri.iloc[-1] / xu100_seri.iloc[-2] - 1) * 100
+            xu100_deger = xu100_seri.iloc[-1]
+        if usdtry_seri is not None and len(usdtry_seri) >= 1:
+            usdtry_deger = usdtry_seri.iloc[-1]
 
         L = []
         L.append("=" * 50)
-        if coin_mi:
-            L.append(f"  {sembol} - TEKNİK VERİ (COIN)")
-        else:
-            L.append(f"  {sembol} - TEKNİK + TEMEL VERİ")
+        L.append(f"  {sembol} - TEKNİK + TEMEL VERİ")
         L.append(f"  Tarih: {tarih_str}")
         L.append("=" * 50)
 
@@ -324,13 +311,15 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
 
         L.append(f"\nEMA / SMA DEĞERLERİ ({tarih_str})")
         for span in [9, 21, 50, 100, 200]:
-            L.append(f"  EMA {span:<4}     : {son[f'EMA{span}']:.2f}")
+            L.append(f"  EMA {span:<4}     : {fmt(son[f'EMA{span}'])}")
         for span in [20, 50, 200]:
-            L.append(f"  SMA {span:<4}     : {son[f'SMA{span}']:.2f}")
+            L.append(f"  SMA {span:<4}     : {fmt(son[f'SMA{span}'])}")
 
         L.append(f"\nFİYATIN EMA'LARA UZAKLIĞI ({tarih_str})")
         for span in [21, 50, 100, 200]:
-            L.append(f"  EMA {span:<4}     : {((son['Close']/son[f'EMA{span}']-1)*100):+.2f}%")
+            ema = son[f'EMA{span}']
+            uzaklik = f"{(son['Close']/ema-1)*100:+.2f}%" if pd.notna(ema) else "N/A"
+            L.append(f"  EMA {span:<4}     : {uzaklik}")
 
         L.append(f"\nMOMENTUM ({tarih_str})")
         L.append(f"  RSI (14)     : {son['RSI']:.2f}")
@@ -359,33 +348,29 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
         L.append(f"  Oran         : {(son['Volume']/son['Vol_MA20']):.2f}x")
         L.append(f"  VWAP (20g)   : {son['VWAP20']:.2f}")
         L.append(f"  OBV (bugün)  : {int(son['OBV']):,}")
-        L += bolum_para_akisi(df, info, coin_mi, tarih_str)
+        L += bolum_para_akisi(df, info, tarih_str)
 
         L.append(f"\nTEMEL VERİLER ({tarih_str})")
-        if coin_mi:
-            L.append(f"  Coin         : {sembol}")
-            L.append(f"  Not          : Coinlerde temel veri (F/K, PD/DD) bulunmaz.")
-        else:
-            L.append(f"  Şirket       : {info.get('longName', 'N/A')}")
-            L.append(f"  Sektör       : {info.get('sector', 'N/A')}")
-            L.append(f"  Endüstri     : {info.get('industry', 'N/A')}")
-            L.append(f"  Piyasa Değ.  : {fmt_buyuk(info.get('marketCap'))} TL")
-            L.append(f"  F/K (TTM)    : {fmt(info.get('trailingPE'))}")
-            L.append(f"  İleri F/K    : {fmt(info.get('forwardPE'))}")
-            L.append(f"  PD/DD        : {fmt(info.get('priceToBook'))}")
-            L.append(f"  FD/FAVÖK     : {fmt(info.get('enterpriseToEbitda'))}")
-            L.append(f"  Kâr Marjı    : {fmt_yuzde(info.get('profitMargins'))}")
-            L.append(f"  Faaliyet Marjı: {fmt_yuzde(info.get('operatingMargins'))}")
-            L.append(f"  ROE          : {fmt_yuzde(info.get('returnOnEquity'))}")
-            L.append(f"  ROA          : {fmt_yuzde(info.get('returnOnAssets'))}")
-            L.append(f"  Gelir Büyüme : {fmt_yuzde(info.get('revenueGrowth'))}")
-            L.append(f"  Kâr Büyüme   : {fmt_yuzde(info.get('earningsGrowth'))}")
-            L.append(f"  EPS (TTM)    : {fmt(info.get('trailingEps'))}")
-            L.append(f"  İleri EPS    : {fmt(info.get('forwardEps'))}")
-            L.append(f"  Borç/Özkaynak: {fmt(info.get('debtToEquity'))}")
-            L.append(f"  Cari Oran    : {fmt(info.get('currentRatio'))}")
-            L.append(f"  Temettü Ver. : {fmt_yuzde(info.get('dividendYield'))}")
-            L.append(f"  Dağıtım Oranı: {fmt_yuzde(info.get('payoutRatio'))}")
+        L.append(f"  Şirket       : {info.get('longName', 'N/A')}")
+        L.append(f"  Sektör       : {info.get('sector', 'N/A')}")
+        L.append(f"  Endüstri     : {info.get('industry', 'N/A')}")
+        L.append(f"  Piyasa Değ.  : {fmt_buyuk(info.get('marketCap'))} TL")
+        L.append(f"  F/K (TTM)    : {fmt(info.get('trailingPE'))}")
+        L.append(f"  İleri F/K    : {fmt(info.get('forwardPE'))}")
+        L.append(f"  PD/DD        : {fmt(info.get('priceToBook'))}")
+        L.append(f"  FD/FAVÖK     : {fmt(info.get('enterpriseToEbitda'))}")
+        L.append(f"  Kâr Marjı    : {fmt_yuzde(info.get('profitMargins'))}")
+        L.append(f"  Faaliyet Marjı: {fmt_yuzde(info.get('operatingMargins'))}")
+        L.append(f"  ROE          : {fmt_yuzde(info.get('returnOnEquity'))}")
+        L.append(f"  ROA          : {fmt_yuzde(info.get('returnOnAssets'))}")
+        L.append(f"  Gelir Büyüme : {fmt_yuzde(info.get('revenueGrowth'))}")
+        L.append(f"  Kâr Büyüme   : {fmt_yuzde(info.get('earningsGrowth'))}")
+        L.append(f"  EPS (TTM)    : {fmt(info.get('trailingEps'))}")
+        L.append(f"  İleri EPS    : {fmt(info.get('forwardEps'))}")
+        L.append(f"  Borç/Özkaynak: {fmt(info.get('debtToEquity'))}")
+        L.append(f"  Cari Oran    : {fmt(info.get('currentRatio'))}")
+        L.append(f"  Temettü Ver. : {fmt(info.get('dividendYield'), '%')}")
+        L.append(f"  Dağıtım Oranı: {fmt_yuzde(info.get('payoutRatio'))}")
 
         L.append(f"\nSON 10 GÜN (OHLC + Hacim)")
         L.append(f"  {'Tarih':<12}{'Açılış':>9}{'Yüksek':>9}{'Düşük':>9}{'Kapanış':>9}{'Hacim':>14}")
@@ -409,34 +394,35 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
         L += bolum_hacim_profili(df, tarih_str, pencere=60)
 
         L.append(f"\nKARŞILAŞTIRMA ({tarih_str})")
-        if coin_mi:
-            L.append(f"  Not          : Coinlerde endeks/kur karşılaştırması yapılmaz.")
+        if xu100_deger:
+            L.append(f"  XU100        : {xu100_deger:.2f} ({xu100_degisim:+.2f}%)")
+        if usdtry_deger:
+            L.append(f"  USD/TRY      : {usdtry_deger:.4f}")
+        L += bolum_goreceli(df, xu100_seri, "XU100", tarih_str)
+        if sembol.replace(".IS", "") in gst.BANKA_HISSELERI:
+            L += bolum_goreceli(df, xbank_seri, "XBANK", tarih_str)
         else:
-            if xu100_deger:
-                L.append(f"  XU100        : {xu100_deger:.2f} ({xu100_degisim:+.2f}%)")
-            if usdtry_deger:
-                L.append(f"  USD/TRY      : {usdtry_deger:.4f}")
-            L += bolum_goreceli(df, xu100_seri, "XU100", tarih_str)
-            if sembol.replace(".IS", "") in gst.BANKA_HISSELERI:
-                L += bolum_goreceli(df, xbank_seri, "XBANK", tarih_str)
-            else:
-                L.append("\n  Not          : XBANK kıyası yalnızca banka hisselerinde yapılır.")
+            L.append("\n  Not          : XBANK kıyası yalnızca banka hisselerinde yapılır.")
 
         zaman = cekim_zamani()
         L.append("\n" + "=" * 50)
         L.append(f"  VERİ ÇEKİM ZAMANI: {zaman}")
         L.append("=" * 50)
 
-        satir = tablo.satir_hesapla(sembol, df, info, coin_mi, endeksler, zaman)
+        satir = tablo.satir_hesapla(sembol, df, info, endeksler, zaman)
         return "\n".join(L), satir
 
-    except Exception:
-        return None
+    except VeriHatasi:
+        raise
+    except Exception as e:
+        raise VeriHatasi(f"{type(e).__name__}: {e}") from e
 
 def analiz_et(sembol_ham, periyot="2y", endeksler=None):
     """Yalnızca analiz metnini döndürür (hata olursa None)."""
-    r = analiz_et_detay(sembol_ham, periyot, endeksler)
-    return r[0] if r else None
+    try:
+        return analiz_et_detay(sembol_ham, periyot, endeksler)[0]
+    except VeriHatasi:
+        return None
 
 # ==================== TARAMA FONKSİYONU ====================
 def tarama_yap(liste, liste_adi, periyot, bekleme=0.5):
@@ -453,12 +439,12 @@ def tarama_yap(liste, liste_adi, periyot, bekleme=0.5):
 
     for i, sembol in enumerate(liste):
         durum.text(f"📊 {sembol} çekiliyor... {i+1}/{len(liste)}")
-        r = analiz_et_detay(sembol, periyot, endeksler)
-        if r:
-            tum_metinler.append(r[0])
-            satirlar.append(r[1])
-        else:
-            basarisiz.append(sembol)
+        try:
+            metin, satir = analiz_et_detay(sembol, periyot, endeksler)
+            tum_metinler.append(metin)
+            satirlar.append(satir)
+        except VeriHatasi as e:
+            basarisiz.append(f"{sembol} ({e})")
         ilerleme.progress((i + 1) / len(liste))
         time.sleep(bekleme)
 
@@ -466,7 +452,7 @@ def tarama_yap(liste, liste_adi, periyot, bekleme=0.5):
     ilerleme.empty()
 
     if not tum_metinler:
-        st.error("❌ Hiçbir hisseden veri alınamadı.")
+        st.error(f"❌ Hiçbir hisseden veri alınamadı. İlk neden: {basarisiz[0] if basarisiz else '-'}")
         return None
 
     zaman = cekim_zamani()
@@ -536,12 +522,12 @@ def sonuc_goster(s):
 # ==================== GİRİŞ ====================
 col1, col2 = st.columns([3, 1])
 with col1:
-    sembol_input = st.text_input("Hisse / Coin Sembolü", value="AKBNK",
-                                 placeholder="Örn: AKBNK, KCHOL, BTC, ETH, SOL")
+    sembol_input = st.text_input("Hisse Sembolü", value="AKBNK",
+                                 placeholder="Örn: AKBNK, KCHOL, THYAO")
 with col2:
     periyot = st.selectbox("Periyot", ["1y", "2y", "5y"], index=1)
 
-analiz_btn   = st.button("🔍 Tek Hisse / Coin Analiz Et", type="primary", use_container_width=True)
+analiz_btn   = st.button("🔍 Tek Hisse Analiz Et", type="primary", use_container_width=True)
 bist30_btn   = st.button("📊 BIST 30'u Tara", use_container_width=True)
 bist100_btn  = st.button("📊 BIST 100'ü Tara", use_container_width=True)
 
@@ -549,22 +535,22 @@ bist100_btn  = st.button("📊 BIST 100'ü Tara", use_container_width=True)
 if analiz_btn and sembol_input:
     ad = sembol_input.strip().upper()
     with st.spinner(f"⏳ {ad} verisi çekiliyor..."):
-        r = analiz_et_detay(sembol_input, periyot)
-    if r is None:
-        st.session_state["sonuc"] = None
-        st.error(f"❌ {ad} için veri alınamadı. Sembol doğru mu?")
-    else:
-        metin, satir = r
-        st.session_state["sonuc"] = {
-            "baslik": f"{ad} Analiz", "dosya": ad, "zaman": satir["Çekim Zamanı"],
-            "damga": datetime.now(TR_TZ).strftime("%Y%m%d_%H%M"),
-            "df": tablo.tablo_olustur([satir]), "metin": metin, "basarisiz": [], "toplam": 1,
-        }
+        try:
+            metin, satir = analiz_et_detay(sembol_input, periyot)
+        except VeriHatasi as e:
+            st.session_state["sonuc"] = None
+            st.error(f"❌ {ad} analiz edilemedi: {e}")
+        else:
+            st.session_state["sonuc"] = {
+                "baslik": f"{ad} Analiz", "dosya": ad, "zaman": satir["Çekim Zamanı"],
+                "damga": datetime.now(TR_TZ).strftime("%Y%m%d_%H%M"),
+                "df": tablo.tablo_olustur([satir]), "metin": metin, "basarisiz": [], "toplam": 1,
+            }
 elif bist30_btn:
     st.session_state["sonuc"] = tarama_yap(BIST30, "BIST 30", periyot, bekleme=0.3)
 elif bist100_btn:
     st.session_state["sonuc"] = tarama_yap(BIST100, "BIST 100", periyot, bekleme=0.5)
 elif analiz_btn:
-    st.warning("⚠️ Lütfen bir hisse veya coin sembolü gir.")
+    st.warning("⚠️ Lütfen bir hisse sembolü gir.")
 
 sonuc_goster(st.session_state.get("sonuc"))
