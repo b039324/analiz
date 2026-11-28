@@ -178,3 +178,10 @@ def test_kopya_metninin_sonunda_yorum_sorusu():
     k = rapor.kopya_metni("VERI")
     assert k.startswith("VERI\n\n") and k.endswith("4) Eksik veriyi söyle.")
     assert "Yalnız yukarıdaki verilere dayan." in k
+
+
+def test_md_dosyasinin_sonunda_yorum_sorusu():
+    md = rapor.md_metni("AKBNK Analiz", "VERI", "28.11.2026 23:31:07 (İstanbul)")
+    assert md.startswith("# AKBNK Analiz\n\n_Veri çekim zamanı: 28.11.2026 23:31:07 (İstanbul)_\n\n")
+    assert "```text\nVERI\n```\n" in md
+    assert md.endswith("```\n\n" + rapor.YORUM_SORUSU + "\n")

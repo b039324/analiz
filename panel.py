@@ -44,11 +44,7 @@ def indir_butonu(**ayarlar):
 
 def md_indir_butonu(baslik, metin, dosya_adi, anahtar, zaman, damga):
     """Analiz metnini .md dosyası olarak indirten buton gösterir (zaman = verinin çekildiği an)."""
-    md = (
-        f"# {baslik}\n\n"
-        f"_Veri çekim zamanı: {zaman}_\n\n"
-        "```text\n" + metin + "\n```\n"
-    )
+    md = rapor.md_metni(baslik, metin, zaman)
     indir_butonu(label="⬇️ Metin (.md) indir", data=md.encode("utf-8"),
                  file_name=f"{dosya_adi}_{damga}.md", mime="text/markdown", key=anahtar)
 

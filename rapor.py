@@ -302,3 +302,9 @@ YORUM_SORUSU = """Yalnız yukarıdaki verilere dayan. Veride olmayan bir şeyi t
 def kopya_metni(veri_metni):
     """Yapay zekaya yapıştırılacak metin: veri + sabit yorum sorusu."""
     return f"{veri_metni}\n\n{YORUM_SORUSU}"
+
+
+def md_metni(baslik, veri_metni, zaman):
+    """İndirilen .md dosyası: başlık, veri bloğu ve altında yorum sorusu."""
+    return (f"# {baslik}\n\n_Veri çekim zamanı: {zaman}_\n\n"
+            f"```text\n{veri_metni}\n```\n\n{YORUM_SORUSU}\n")
