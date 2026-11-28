@@ -9,7 +9,7 @@ import io
 import numpy as np
 import pandas as pd
 
-import gostergeler as gst
+import analiz
 
 # (sütun başlığı, açıklama). Sıra = tablodaki sütun sırası.
 SUTUNLAR = [
@@ -17,11 +17,10 @@ SUTUNLAR = [
     ("Tarih", "Verideki son işlem gününün tarihi (son mum; piyasa açıksa gün içi, eksik mum olabilir)."),
     ("Kapanış", "Son kapanış (veya anlık) fiyat."),
     ("Değişim %", "Son mumun bir önceki kapanışa göre yüzde değişimi."),
-    ("RSI 14", "14 günlük göreceli güç endeksi (basit ortalama yöntemi). 70 üstü aşırı alım, 30 altı aşırı satım bölgesi."),
-    ("RSI 14 (Wilder)", "14 günlük RSI, Wilder yumuşatması. Basit ortalamalı RSI'ya göre daha yavaş değişir."),
+    ("RSI 14", "14 günlük göreceli güç endeksi (Wilder yöntemi). 70 üstü aşırı alım, 30 altı aşırı satım bölgesi."),
     ("MACD Hist", "MACD çizgisi - sinyal çizgisi. Pozitif = momentum yukarı, negatif = aşağı."),
     ("Stoch %K", "14 günlük stokastik %K. 80 üstü aşırı alım, 20 altı aşırı satım bölgesi."),
-    ("ADX 14", "Trend gücü (yön vermez). 25 üstü güçlü trend, 20 altı zayıf/yatay."),
+    ("ADX 14", "Trend gücü, Wilder yöntemi (yön vermez). 25 üstü güçlü trend, 20 altı zayıf/yatay."),
     ("+DI", "Yukarı yön göstergesi. +DI > -DI ise alıcılar baskın."),
     ("-DI", "Aşağı yön göstergesi. -DI > +DI ise satıcılar baskın."),
     ("ATR %", "14 günlük ortalama gerçek aralığın fiyata oranı. Günlük oynaklığın yaklaşık büyüklüğü."),
@@ -99,16 +98,20 @@ def _uzaklik_pct(df, kolon):
 
 # ---------- satır hesabı ----------
 def satir_hesapla(sembol, df, info, endeksler, zaman):
-    """Göstergeleri hesaplanmış df'in son durumundan tek satırlık (başlık -> değer) sözlük üretir."""
+    """Göstergeleri hesaplanmış df'ten tek satırlık (başlık -> değer) sözlük üretir."""
+    return satir(analiz.hesapla(sembol, df, info, endeksler, zaman))
+
+
+def satir(a):
+    """Analiz nesnesini tablo satırına çevirir."""
+    sembol, df, info = a.sembol, a.df, a.info
     son, onceki = df.iloc[-1], df.iloc[-2]
-    info = info or {}
     s = {
         "Sembol": sembol.replace(".IS", ""),
         "Tarih": df.index[-1].strftime("%d.%m.%Y"),
         "Kapanış": _fiyat(son["Close"]),
         "Değişim %": _f((son["Close"] / onceki["Close"] - 1) * 100),
         "RSI 14": _f(son["RSI"]),
-        "RSI 14 (Wilder)": _f(son["RSI_W"]),
         "MACD Hist": _f(son["MACD_Hist"], 3),
         "Stoch %K": _f(son["Stoch_K"]),
         "ADX 14": _f(son["ADX"]),
@@ -125,17 +128,16 @@ def satir_hesapla(sembol, df, info, endeksler, zaman):
     }
 
     # günlük / haftalık / aylık trend
-    d = gst.donem_kapanislari(df)
+    d = a.donem
     yonler = [d["gunluk_yon"], d["haftalik_yon"], d["aylik_yon"]]
     s["Günlük Yön"], s["Haftalık Yön"], s["Aylık Yön"] = (_yon(y) for y in yonler)
     s["Trend Skoru"] = sum(1 for y in yonler if y)
     s["Trend Veri Sayısı"] = sum(1 for y in yonler if y is not None)
 
-    y52, d52 = df["High"].tail(252).max(), df["Low"].tail(252).min()
-    s["52h Konum %"] = _f((son["Close"] - d52) / (y52 - d52) * 100, 1) if y52 > d52 else None
+    s["52h Konum %"] = _f(a.konum52, 1)
 
     # destek / direnç (60g)
-    sd = gst.destek_direnc(df, pencere=60, fraktal=3)
+    sd = a.seviyeler[60]
     if sd:
         if sd["direnc"]:
             s["Direnç 1"], s["Direnç 1 Uzaklık %"] = _fiyat(sd["direnc"][0][0]), _f(sd["direnc"][0][2])
@@ -143,27 +145,21 @@ def satir_hesapla(sembol, df, info, endeksler, zaman):
             s["Destek 1"], s["Destek 1 Uzaklık %"] = _fiyat(sd["destek"][0][0]), _f(sd["destek"][0][2])
 
     # hacim profili (60g)
-    hp = gst.hacim_profili(df, pencere=60)
+    hp = a.profil
     if hp:
         s["Hacim POC"], s["Değer Alanı Alt"], s["Değer Alanı Üst"] = _fiyat(hp["poc"]), _fiyat(hp["val"]), _fiyat(hp["vah"])
         k = son["Close"]
         s["Hacim Konumu"] = "İÇİNDE" if hp["val"] <= k <= hp["vah"] else ("ÜSTÜNDE" if k > hp["vah"] else "ALTINDA")
 
-    endeksler = endeksler or {}
-
-    def fark_sutunlari(seri):
-        return None if seri is None else gst.goreceli_performans(df["Close"], seri)
-
-    g = fark_sutunlari(endeksler.get("XU100"))
+    g = a.xu100
     if g:
         farklar = {n: fark for n, _, _, fark in g["getiri"]}
         s["XU100 20g Fark"], s["XU100 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
         s["XU100 RS Trend"] = _yon(g["rs_trend_yukari"])
-    if sembol.replace(".IS", "") in gst.BANKA_HISSELERI:
-        gb = fark_sutunlari(endeksler.get("XBANK"))
-        if gb:
-            farklar = {n: fark for n, _, _, fark in gb["getiri"]}
-            s["XBANK 20g Fark"], s["XBANK 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
+    gb = a.xbank
+    if gb:
+        farklar = {n: fark for n, _, _, fark in gb["getiri"]}
+        s["XBANK 20g Fark"], s["XBANK 60g Fark"] = _f(farklar.get(20)), _f(farklar.get(60))
 
     pd_ = info.get("marketCap")
     s["Piyasa Değeri (milyon TL)"] = _f(pd_ / 1e6, 0) if isinstance(pd_, (int, float)) else None
@@ -175,7 +171,7 @@ def satir_hesapla(sembol, df, info, endeksler, zaman):
     s["Şirket"] = info.get("longName")
     s["Sektör"] = info.get("sector")
 
-    s["Çekim Zamanı"] = zaman
+    s["Çekim Zamanı"] = a.zaman
     return s
 
 

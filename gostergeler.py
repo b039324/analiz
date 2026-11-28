@@ -40,20 +40,21 @@ def mfi(df, n=14):
         return 100 - 100 / (1 + pozitif / negatif)
 
 
-def rsi_wilder(kapanis, n=14):
-    """Wilder RSI: ilk ortalama basit, sonrakiler (önceki * (n-1) + yeni) / n."""
+def wilder(seri, n=14):
+    """Wilder yumuşatması: ilk değer n gözlemin basit ortalaması, sonrası (önceki * (n-1) + yeni) / n."""
+    gecerli = seri.notna().to_numpy()
+    if gecerli.sum() < n:
+        return pd.Series(np.nan, index=seri.index)
+    ilk = int(gecerli.argmax())
+    s = seri.astype(float).copy()
+    s.iloc[:ilk + n - 1] = np.nan
+    s.iloc[ilk + n - 1] = seri.iloc[ilk:ilk + n].mean()
+    return s.ewm(alpha=1 / n, adjust=False, ignore_na=True).mean()
+
+
+def rsi(kapanis, n=14):
     fark = kapanis.diff()
-
-    def ortalama(seri):
-        s = seri.copy()
-        s.iloc[:n] = np.nan
-        if len(s) > n:
-            s.iloc[n] = seri.iloc[1:n + 1].mean()
-        return s.ewm(alpha=1 / n, adjust=False).mean()
-
-    kazanc = ortalama(fark.clip(lower=0))
-    kayip = ortalama(-fark.clip(upper=0))
-    return 100 - 100 / (1 + kazanc / kayip)
+    return 100 - 100 / (1 + wilder(fark.clip(lower=0), n) / wilder(-fark.clip(upper=0), n))
 
 
 # ==================== TEKNİK GÖSTERGELER (panel.py'den taşındı, hesaplar aynı) ====================
@@ -64,11 +65,7 @@ def teknik_gostergeler(df):
     for span in [20, 50, 200]:
         df[f"SMA{span}"] = df["Close"].rolling(span).mean()
 
-    delta = df["Close"].diff()
-    gain  = delta.where(delta > 0, 0).rolling(14).mean()
-    loss  = -delta.where(delta < 0, 0).rolling(14).mean()
-    df["RSI"] = 100 - (100 / (1 + gain/loss))
-    df["RSI_W"] = rsi_wilder(df["Close"])
+    df["RSI"] = rsi(df["Close"])
 
     ema12 = df["Close"].ewm(span=12, adjust=False).mean()
     ema26 = df["Close"].ewm(span=26, adjust=False).mean()
@@ -86,7 +83,8 @@ def teknik_gostergeler(df):
     high_close = (df["High"] - df["Close"].shift()).abs()
     low_close  = (df["Low"] - df["Close"].shift()).abs()
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-    df["ATR"]     = tr.rolling(14).mean()
+    tr.iloc[0] = np.nan  # ilk günde önceki kapanış yok
+    df["ATR"]     = wilder(tr)
     df["ATR_Pct"] = df["ATR"] / df["Close"] * 100
 
     low14  = df["Low"].rolling(14).min()
@@ -96,14 +94,14 @@ def teknik_gostergeler(df):
 
     up_move   = df["High"].diff()
     down_move = -df["Low"].diff()
-    plus_dm   = np.where((up_move > down_move) & (up_move > 0), up_move, 0)
-    minus_dm  = np.where((down_move > up_move) & (down_move > 0), down_move, 0)
-    atr14     = tr.rolling(14).mean()
-    plus_di   = 100 * pd.Series(plus_dm, index=df.index).rolling(14).mean() / atr14
-    minus_di  = 100 * pd.Series(minus_dm, index=df.index).rolling(14).mean() / atr14
+    plus_dm   = pd.Series(np.where((up_move > down_move) & (up_move > 0), up_move, 0.0), index=df.index)
+    minus_dm  = pd.Series(np.where((down_move > up_move) & (down_move > 0), down_move, 0.0), index=df.index)
+    plus_dm.iloc[0] = minus_dm.iloc[0] = np.nan
+    plus_di   = 100 * wilder(plus_dm) / df["ATR"]
+    minus_di  = 100 * wilder(minus_dm) / df["ATR"]
     df["PLUS_DI"], df["MINUS_DI"] = plus_di, minus_di
     dx        = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di)
-    df["ADX"] = dx.rolling(14).mean()
+    df["ADX"] = wilder(dx)
 
     df["OBV"]      = (np.sign(df["Close"].diff()) * df["Volume"]).fillna(0).cumsum()
     df["VWAP20"]   = (df["Close"] * df["Volume"]).rolling(20).sum() / df["Volume"].rolling(20).sum()
