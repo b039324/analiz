@@ -215,11 +215,13 @@ def bolum_destek_direnc(df, tarih_str):
         for i, (s, t, u) in enumerate(sd["direnc"], 1):
             L.append(f"  Direnç {i}    : {_p(s)}  ({t} temas, {u:+.2f}%)")
         if not sd["direnc"]:
-            L.append("  Direnç       : yok (fiyat pencere zirvesinde)")
+            uzaklik = (sd["yuksek"] / df["Close"].iloc[-1] - 1) * 100
+            L.append(f"  Direnç       : pivot direnç yok; {pencere}g zirve {_p(sd['yuksek'])} ({uzaklik:+.2f}%)")
         for i, (s, t, u) in enumerate(sd["destek"], 1):
             L.append(f"  Destek {i}    : {_p(s)}  ({t} temas, {u:+.2f}%)")
         if not sd["destek"]:
-            L.append("  Destek       : yok (fiyat pencere dibinde)")
+            uzaklik = (sd["dusuk"] / df["Close"].iloc[-1] - 1) * 100
+            L.append(f"  Destek       : pivot destek yok; {pencere}g dip {_p(sd['dusuk'])} ({uzaklik:+.2f}%)")
     return L
 
 def bolum_hacim_profili(df, tarih_str, pencere=60):
@@ -323,6 +325,7 @@ def analiz_et_detay(sembol_ham, periyot="2y", endeksler=None):
 
         L.append(f"\nMOMENTUM ({tarih_str})")
         L.append(f"  RSI (14)     : {son['RSI']:.2f}")
+        L.append(f"  RSI Wilder   : {fmt(son['RSI_W'])}")
         L.append(f"  MACD         : {son['MACD']:.3f}")
         L.append(f"  MACD Sinyal  : {son['MACD_Sig']:.3f}")
         L.append(f"  MACD Hist    : {son['MACD_Hist']:.3f}")

@@ -68,3 +68,41 @@ def test_trend_veri_sayisi(monkeypatch):
 
 def test_kripto_kaldirildi():
     assert not hasattr(panel, "COIN_LISTESI")
+
+
+def test_wilder_rsi_bilinen_ornek():
+    # Wilder yönteminin yaygın referans serisi: ilk iki değer 70.46 ve 66.25
+    c = pd.Series([44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84,
+                   46.08, 45.89, 46.03, 45.61, 46.28, 46.28, 46.00])
+    r = panel.gst.rsi_wilder(c)
+    assert r.iloc[:14].isna().all()
+    assert r.iloc[14] == pytest.approx(70.46, abs=0.01)
+    assert r.iloc[15] == pytest.approx(66.25, abs=0.01)
+
+
+def test_wilder_rsi_metinde_ve_tabloda(monkeypatch):
+    _sahte_yahoo(monkeypatch, _ohlcv(300))
+    metin, satir = panel.analiz_et_detay("AKBNK", endeksler={})
+    assert "RSI (14)     : 100.00" in metin and "RSI Wilder   : 100.00" in metin
+    assert satir["RSI 14 (Wilder)"] == 100
+
+
+def test_pivot_destek_yoksa_dip_gosterilir():
+    # sürekli düşüş, son gün dipten toparlanıyor: fiyatın altında pivot yok
+    df = _ohlcv(80)
+    c = np.r_[np.linspace(150, 100, 79), 104.0]
+    df["Close"], df["High"], df["Low"] = c, c + 1, c - 1
+    df.iloc[-1, df.columns.get_loc("Low")] = 99.0
+    metin = "\n".join(panel.bolum_destek_direnc(df, "27.11.2026"))
+    assert "fiyat pencere dibinde" not in metin
+    assert "pivot destek yok; 60g dip 99.00 (-4.81%)" in metin
+
+
+def test_pivot_direnc_yoksa_zirve_gosterilir():
+    df = _ohlcv(80)
+    c = np.r_[np.linspace(100, 150, 79), 146.0]
+    df["Close"], df["High"], df["Low"] = c, c + 1, c - 1
+    df.iloc[-1, df.columns.get_loc("High")] = 151.0
+    metin = "\n".join(panel.bolum_destek_direnc(df, "27.11.2026"))
+    assert "fiyat pencere zirvesinde" not in metin
+    assert "pivot direnç yok; 60g zirve 151.00 (+3.42%)" in metin

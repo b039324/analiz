@@ -40,6 +40,22 @@ def mfi(df, n=14):
         return 100 - 100 / (1 + pozitif / negatif)
 
 
+def rsi_wilder(kapanis, n=14):
+    """Wilder RSI: ilk ortalama basit, sonrakiler (önceki * (n-1) + yeni) / n."""
+    fark = kapanis.diff()
+
+    def ortalama(seri):
+        s = seri.copy()
+        s.iloc[:n] = np.nan
+        if len(s) > n:
+            s.iloc[n] = seri.iloc[1:n + 1].mean()
+        return s.ewm(alpha=1 / n, adjust=False).mean()
+
+    kazanc = ortalama(fark.clip(lower=0))
+    kayip = ortalama(-fark.clip(upper=0))
+    return 100 - 100 / (1 + kazanc / kayip)
+
+
 # ==================== TEKNİK GÖSTERGELER (panel.py'den taşındı, hesaplar aynı) ====================
 def teknik_gostergeler(df):
     """OHLCV DataFrame'ine EMA/SMA, RSI, MACD, Bollinger, ATR, Stokastik, ADX, OBV, VWAP, CMF, MFI sütunlarını ekler."""
@@ -52,6 +68,7 @@ def teknik_gostergeler(df):
     gain  = delta.where(delta > 0, 0).rolling(14).mean()
     loss  = -delta.where(delta < 0, 0).rolling(14).mean()
     df["RSI"] = 100 - (100 / (1 + gain/loss))
+    df["RSI_W"] = rsi_wilder(df["Close"])
 
     ema12 = df["Close"].ewm(span=12, adjust=False).mean()
     ema26 = df["Close"].ewm(span=26, adjust=False).mean()
