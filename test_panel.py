@@ -172,3 +172,9 @@ def test_pivot_direnc_yoksa_zirve_gosterilir():
     metin = _seviye_metni(df)
     assert "fiyat pencere zirvesinde" not in metin
     assert "pivot direnç yok; 60g zirve 151.00 (+3.42%)" in metin
+
+
+def test_kopya_metninin_sonunda_yorum_sorusu():
+    k = rapor.kopya_metni("VERI")
+    assert k.startswith("VERI\n\n") and k.endswith("4) Eksik veriyi söyle.")
+    assert "Yalnız yukarıdaki verilere dayan." in k

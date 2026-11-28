@@ -159,7 +159,7 @@ def sonuc_goster(s):
     # --- ayrıntılı metin (yapay zekaya yapıştırmak için) ---
     if st.checkbox("Ayrıntılı metin çıktısını göster (yapay zekaya yapıştırmak için)", value=len(df) == 1):
         st.info("👇 Sağ üstteki **kopyala ikonuna** tıkla, sonra yapay zekaya yapıştır.")
-        st.code(s["metin"], language=None)
+        st.code(rapor.kopya_metni(s["metin"]), language=None)
 
 # ==================== GİRİŞ ====================
 col1, col2 = st.columns([3, 1])

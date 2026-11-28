@@ -289,3 +289,16 @@ def metin(a):
     L.append(f"  VERİ ÇEKİM ZAMANI: {a.zaman}")
     L.append("=" * 50)
     return "\n".join(L)
+
+
+# ==================== KOPYALAMA METNİ ====================
+YORUM_SORUSU = """Yalnız yukarıdaki verilere dayan. Veride olmayan bir şeyi tahmin etme.
+1) Trend, momentum, hacim ve temel verileri ayrı ayrı özetle.
+2) Birbiriyle çelişen göstergeleri belirt.
+3) Yukarı ve aşağı senaryo için izlenecek seviyeleri yaz.
+4) Eksik veriyi söyle."""
+
+
+def kopya_metni(veri_metni):
+    """Yapay zekaya yapıştırılacak metin: veri + sabit yorum sorusu."""
+    return f"{veri_metni}\n\n{YORUM_SORUSU}"
